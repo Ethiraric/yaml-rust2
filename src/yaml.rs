@@ -58,6 +58,32 @@ pub type Array = Vec<Yaml>;
 /// The type contained in the `Yaml::Hash` variant. This corresponds to YAML mappings.
 pub type Hash = LinkedHashMap<Yaml, Yaml>;
 
+/// Parse an integer the way the core schema's `int` type allows it: decimal with an optional
+/// sign, `0x` hexadecimal, or `0o` octal.
+///
+/// Both [`Yaml::from_str`] and the explicit `!!int` tag resolve through this function, so that a
+/// tagged scalar resolves to exactly the same value as the equivalent untagged one.
+fn parse_int(v: &str) -> Option<i64> {
+    if let Some(digits) = v.strip_prefix("0x") {
+        parse_radix(digits, 16)
+    } else if let Some(digits) = v.strip_prefix("0o") {
+        parse_radix(digits, 8)
+    } else {
+        v.parse::<i64>().ok()
+    }
+}
+
+/// Parse the digits of a `0x` hexadecimal or `0o` octal integer.
+///
+/// [`i64::from_str_radix`] also accepts a leading sign, which the core schema does not allow on
+/// these two forms, so a sign is rejected here.
+fn parse_radix(digits: &str, radix: u32) -> Option<i64> {
+    if matches!(digits.as_bytes().first(), Some(b'+' | b'-')) {
+        return None;
+    }
+    i64::from_str_radix(digits, radix).ok()
+}
+
 // parse f64 as Core schema
 // See: https://github.com/chyh1990/yaml-rust/issues/51
 fn parse_f64(v: &str) -> Option<f64> {
@@ -162,16 +188,16 @@ impl YamlLoader {
                                 "false" | "False" | "FALSE" => Yaml::Boolean(false),
                                 _ => Yaml::BadValue,
                             },
-                            "int" => match v.parse::<i64>() {
-                                Err(_) => Yaml::BadValue,
-                                Ok(v) => Yaml::Integer(v),
+                            "int" => match parse_int(&v) {
+                                Some(i) => Yaml::Integer(i),
+                                None => Yaml::BadValue,
                             },
                             "float" => match parse_f64(&v) {
                                 Some(_) => Yaml::Real(v),
                                 None => Yaml::BadValue,
                             },
                             "null" => match v.as_ref() {
-                                "~" | "null" => Yaml::Null,
+                                "" | "~" | "null" | "Null" | "NULL" => Yaml::Null,
                                 _ => Yaml::BadValue,
                             },
                             _ => Yaml::String(v),
@@ -688,21 +714,11 @@ impl Yaml {
     /// ```
     #[must_use]
     pub fn from_str(v: &str) -> Yaml {
-        if let Some(number) = v.strip_prefix("0x") {
-            if let Ok(i) = i64::from_str_radix(number, 16) {
-                return Yaml::Integer(i);
-            }
-        } else if let Some(number) = v.strip_prefix("0o") {
-            if let Ok(i) = i64::from_str_radix(number, 8) {
-                return Yaml::Integer(i);
-            }
-        } else if let Some(number) = v.strip_prefix('+') {
-            if let Ok(i) = number.parse::<i64>() {
-                return Yaml::Integer(i);
-            }
+        if let Some(i) = parse_int(v) {
+            return Yaml::Integer(i);
         }
         match v {
-            "" | "~" | "null" => Yaml::Null,
+            "" | "~" | "null" | "Null" | "NULL" => Yaml::Null,
             "true" | "True" | "TRUE" => Yaml::Boolean(true),
             "false" | "False" | "FALSE" => Yaml::Boolean(false),
             _ => {

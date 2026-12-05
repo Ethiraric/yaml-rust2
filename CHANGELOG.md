@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**Bug fixes**:
+- Scalars with an explicit `!!int` or `!!null` tag now resolve the same way as their
+  untagged equivalents. `0x…` and `0o…` integers are accepted under `!!int`, and an
+  empty scalar or `Null`/`NULL` resolves to null under `!!null`. The untagged `Null`
+  and `NULL` spellings now resolve to null as well, and `0x-1F` is now a string
+  instead of `-31`, since the
+  [core schema](https://yaml.org/spec/1.2.2/#core-schema) does not allow a sign on
+  hexadecimal or octal integers.
+
 ## v0.13.2
 
 **Changes**:

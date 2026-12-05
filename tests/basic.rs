@@ -525,3 +525,48 @@ fn test_nominal_float_parse() {
         assert!(it.as_str().is_some());
     }
 }
+
+#[test]
+fn test_tagged_core_schema_scalars() {
+    // An explicit tag must resolve to the same value as the equivalent untagged scalar.
+    // The core schema's `int` type allows hexadecimal and octal forms, and an empty scalar is
+    // null (see the `Tags on Empty Scalars` case of the YAML test suite).
+    let s = "
+- !!int 0x1F
+- !!int 0o17
+- !!int -42
+- !!int +42
+- !!int 0xZZ
+- !!int 0x-1F
+- 0x-1F
+- !!null
+- !!null ~
+- !!null null
+- !!null val
+- !!null NULL
+- Null
+- NULL
+- { !!null : a }
+";
+    let out = YamlLoader::load_from_str(s).unwrap();
+    let doc = &out[0];
+
+    assert_eq!(doc[0].as_i64(), Some(31));
+    assert_eq!(doc[1].as_i64(), Some(15));
+    assert_eq!(doc[2].as_i64(), Some(-42));
+    assert_eq!(doc[3].as_i64(), Some(42));
+    assert!(doc[4].is_badvalue());
+    assert!(doc[5].is_badvalue());
+    assert_eq!(doc[6].as_str(), Some("0x-1F"));
+    assert!(doc[7].is_null());
+    assert!(doc[8].is_null());
+    assert!(doc[9].is_null());
+    assert!(doc[10].is_badvalue());
+    assert!(doc[11].is_null());
+    assert!(doc[12].is_null());
+    assert!(doc[13].is_null());
+    assert_eq!(
+        doc[14].as_hash().unwrap().get(&Yaml::Null),
+        Some(&Yaml::String("a".into()))
+    );
+}
