@@ -66,6 +66,26 @@ key1:a2
 }
 
 #[test]
+fn test_raw_nul_is_rejected() {
+    for s in [
+        "key: a\0b\n",
+        "- a\0b\n",
+        "key: a\0b\nother: c\n",
+        "k\0ey: a\n",
+        "# note\0\nkey: a\n",
+        "key: \"a\0b\"\n",
+        "key: 'a\0b'\n",
+        "key: |\n  a\0b\n",
+    ] {
+        let error = YamlLoader::load_from_str(s).unwrap_err();
+        assert_eq!(error.info(), "NUL is not allowed in YAML input");
+    }
+
+    let docs = YamlLoader::load_from_str("key: \"a\\0b\"\n").unwrap();
+    assert_eq!(docs[0]["key"].as_str(), Some("a\0b"));
+}
+
+#[test]
 fn test_coerce() {
     let s = "---
 a: 1
