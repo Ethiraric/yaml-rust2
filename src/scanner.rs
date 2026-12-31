@@ -351,6 +351,8 @@ pub struct Scanner<T> {
     buffer: ArrayDeque<char, BUFFER_LEN>,
     /// The last error that happened.
     error: Option<ScanError>,
+    /// Whether a literal NUL character was read from the input.
+    nul_encountered: bool,
 
     /// Whether we have already emitted the `StreamStart` token.
     stream_start_produced: bool,
@@ -429,6 +431,7 @@ impl<T: Iterator<Item = char>> Scanner<T> {
             mark: Marker::new(0, 1, 0),
             tokens: VecDeque::new(),
             error: None,
+            nul_encountered: false,
 
             stream_start_produced: false,
             stream_end_produced: false,
@@ -455,6 +458,17 @@ impl<T: Iterator<Item = char>> Scanner<T> {
         self.error.clone()
     }
 
+    fn check_for_nul(&self) -> ScanResult {
+        if self.nul_encountered {
+            Err(ScanError::new(
+                self.mark,
+                "NUL is not allowed in YAML input",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Fill `self.buffer` with at least `count` characters.
     ///
     /// The characters that are extracted this way are not consumed but only placed in the buffer.
@@ -464,9 +478,11 @@ impl<T: Iterator<Item = char>> Scanner<T> {
             return;
         }
         for _ in 0..(count - self.buffer.len()) {
-            self.buffer
-                .push_back(self.rdr.next().unwrap_or('\0'))
-                .unwrap();
+            let c = self.rdr.next();
+            if c == Some('\0') {
+                self.nul_encountered = true;
+            }
+            self.buffer.push_back(c.unwrap_or('\0')).unwrap();
         }
     }
 
@@ -547,7 +563,11 @@ impl<T: Iterator<Item = char>> Scanner<T> {
     #[inline]
     #[must_use]
     fn raw_read_ch(&mut self) -> char {
-        self.rdr.next().unwrap_or('\0')
+        let c = self.rdr.next();
+        if c == Some('\0') {
+            self.nul_encountered = true;
+        }
+        c.unwrap_or('\0')
     }
 
     /// Return whether the next character is `c`.
@@ -656,6 +676,7 @@ impl<T: Iterator<Item = char>> Scanner<T> {
         self.unroll_indent(mark.col as isize);
 
         self.lookahead(4);
+        self.check_for_nul()?;
 
         if is_z(self.ch()) {
             self.fetch_stream_end()?;
@@ -749,6 +770,7 @@ impl<T: Iterator<Item = char>> Scanner<T> {
         if !self.token_available {
             self.fetch_more_tokens()?;
         }
+        self.check_for_nul()?;
         let Some(t) = self.tokens.pop_front() else {
             return Err(ScanError::new(
                 self.mark,
@@ -1895,6 +1917,7 @@ impl<T: Iterator<Item = char>> Scanner<T> {
         loop {
             /* Check for a document indicator. */
             self.lookahead(4);
+            self.check_for_nul()?;
 
             if self.mark.col == 0
                 && (((self.buffer[0] == '-') && (self.buffer[1] == '-') && (self.buffer[2] == '-'))
